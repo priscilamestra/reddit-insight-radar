@@ -164,7 +164,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nreturn items.map((item) => {\n const post=item.json, terms=String(post.topic||'').toLocaleLowerCase().split(/\\s+/).filter(Boolean);\n const title=String(post.title||'').toLocaleLowerCase(), searchable=title+' '+String(post.text||'').toLocaleLowerCase();\n let relevance=0;\n for(const term of terms){if(title.includes(term)) relevance+=8; else if(searchable.includes(term)) relevance+=5;}\n const rssRank=Number(post.rss_rank||30), rssWeight=Math.max(0,31-rssRank);\n return {json:{...post,relevance_score:relevance,final_score:relevance*100+rssWeight}};\n});"
+        "jsCode": "const items = $input.all();\nreturn items.map((item) => {\n  const post = item.json;\n  const terms = String(post.topic || '').toLocaleLowerCase().split(/\\s+/).filter(Boolean);\n  const title = String(post.title || '').toLocaleLowerCase();\n  const searchable = title + ' ' + String(post.text || '').toLocaleLowerCase();\n  let relevance = 0;\n  for (const term of terms) {\n    if (title.includes(term)) relevance += 8;\n    else if (searchable.includes(term)) relevance += 5;\n  }\n  const sourceRank = Number(post.source_rank || 30);\n  const sourceOrderWeight = Math.max(0, 31 - sourceRank);\n  return { json: { ...post, relevance_score: relevance, final_score: relevance * 100 + sourceOrderWeight } };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -173,11 +173,11 @@
         -192
       ],
       "id": "00003c49-29dd-4e67-a5ae-f920b463f75d",
-      "name": "Calculate Engagement Score"
+      "name": "Calculate Relevance Score"
     },
     {
       "parameters": {
-        "jsCode": "const aiItems=$input.all(), posts=$('Get Top 4 Per Topic').all().map(i=>i.json), config=$('Configuration').first().json;\nconst topics=String(config.topics||'').split(/[\\n,]/).map(t=>t.trim()).filter(Boolean);\nfunction insight(item){const j=item?.json||{},s=j.output?.[0]?.content?.[0]?.text||j.output?.[0]?.content?.find?.(c=>c.type==='output_text')?.text||j.text||j.response||j.result||'';return String(s||'Insight not available.').replace(/\\n+/g,' ').replace(/\\s+/g,' ').trim();}\nfunction date(value){if(!value)return 'N/A';const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toISOString().slice(0,10);}\nconst grouped={};posts.forEach((p,i)=>{const t=p.topic||'Other';(grouped[t]??=[]).push({...p,insight:insight(aiItems[i])});});\nconst messages=[{json:{slack_channel_id:config.slack_channel_id,slack_message:'🔥 *Reddit Weekly Topic Curation*\\nCurated discussions across '+topics.map(t=>'*'+t+'*').join(', ')+'.'}}];\nfor(const topic of topics){const rows=grouped[topic]||[];if(!rows.length)continue;messages.push({json:{slack_channel_id:config.slack_channel_id,slack_message:'📌 *'+topic+'*'}});\n rows.forEach((p,i)=>{const link=p.reddit_link||p.original_url||'';let msg='*'+(i+1)+'. '+p.title+'*\\n*Signal:* '+(p.engagement_signal||('Top Reddit result #'+p.rss_rank))+'\\n*Published:* '+date(p.published_at)+'\\n*Insight:* '+p.insight;if(link)msg+='\\n*Link:* '+link;messages.push({json:{slack_channel_id:config.slack_channel_id,slack_message:msg}});});\n}\nreturn messages;"
+        "jsCode": "const aiItems = $input.all();\nconst posts = $('Get Top 4 Per Topic').all().map((item) => item.json);\nconst config = $('Configuration').first().json;\nconst topics = String(config.topics || '').split(/[\\n,]/).map((topic) => topic.trim()).filter(Boolean);\nconst topicHeadings = { 'n8n': '🧩 *n8n*', 'automation': '⚙️ *Automation*', 'ai engineer': '🤖 *AI Engineering*' };\nfunction getInsight(item) {\n  const json = item && item.json ? item.json : {};\n  const value = json.output?.[0]?.content?.[0]?.text || json.output?.[0]?.content?.find?.((content) => content.type === 'output_text')?.text || json.text || json.response || json.result || '';\n  return String(value || 'Insight not available.').replace(/^\\s*(?:\\*\\*Reddit Insight Digest Summary:\\*\\*|Reddit Insight Digest Summary:|Insight:)\\s*/i, '').replace(/\\s+/g, ' ').trim();\n}\nfunction formatDate(value) {\n  if (!value) return 'N/A';\n  const date = new Date(value);\n  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10);\n}\nconst grouped = new Map();\nposts.forEach((post, index) => {\n  const topic = post.topic || 'Other';\n  if (!grouped.has(topic)) grouped.set(topic, []);\n  grouped.get(topic).push({ ...post, insight: getInsight(aiItems[index]) });\n});\nconst label = topics.map((topic) => '*' + topic + '*').join(', ');\nconst messages = [{ json: { slack_channel_id: config.slack_channel_id, slack_message: '🔥 *Reddit Weekly Insight Radar*\\nTop weekly Reddit discussions across ' + label + '.' } }];\nfor (const topic of topics) {\n  const rows = grouped.get(topic) || [];\n  if (!rows.length) continue;\n  const heading = topicHeadings[topic.toLocaleLowerCase()] || '📌 *' + topic + '*';\n  messages.push({ json: { slack_channel_id: config.slack_channel_id, slack_message: heading } });\n  rows.forEach((post, index) => {\n    const link = post.reddit_link || post.original_url || '';\n    let message = '*' + (index + 1) + '. ' + (post.title || 'Untitled') + '*';\n    message += '\\n*Signal:* ' + (post.engagement_signal || 'Top weekly Reddit result #' + (post.source_rank || index + 1));\n    message += '\\n*Published:* ' + formatDate(post.published_at);\n    message += '\\n*Insight:* ' + post.insight;\n    if (link) message += '\\n*Link:* ' + link;\n    messages.push({ json: { slack_channel_id: config.slack_channel_id, slack_message: message } });\n  });\n}\nreturn messages;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -217,7 +217,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const topicData = $('Loop Over Topics').item.json;\nconst topic = topicData.topic;\n\nconst items = $input.all();\n\nreturn items.map((item, index) => {\n  const data = item.json;\n\n  const link = data.link || data.guid || data.id || '';\n\n  const text =\n    data.contentSnippet ||\n    data.content ||\n    data.description ||\n    data.summary ||\n    '';\n\n  return {\n    json: {\n      topic,\n      title: data.title || '',\n      reddit_link: link,\n      original_url: link,\n      published_at: data.pubDate || data.isoDate || '',\n      author: data.author || '',\n      text,\n      rss_rank: index + 1,\n      engagement_score: 1000 - index,\n      engagement_signal: `Top weekly Reddit result #${index + 1}`\n    }\n  };\n});"
+        "jsCode": "const topicData = $('Loop Over Topics').item.json;\nconst topic = topicData.topic;\nreturn $input.all().map((item, index) => {\n  const data = item.json;\n  const link = String(data.link || data.guid || data.id || '');\n  const text = data.contentSnippet || data.content || data.description || data.summary || '';\n  return {\n    json: {\n      topic,\n      title: data.title || '',\n      reddit_link: link,\n      original_url: link,\n      published_at: data.pubDate || data.isoDate || '',\n      author: data.author || '',\n      text,\n      source_rank: index + 1,\n      engagement_signal: 'Top weekly Reddit result #' + (index + 1)\n    }\n  };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -226,7 +226,7 @@
         32
       ],
       "id": "6301cfe3-11d5-497e-ab80-4fda7b0ab168",
-      "name": "Extract Post Data"
+      "name": "Normalize Reddit RSS Posts"
     },
     {
       "parameters": {
@@ -314,17 +314,6 @@
         ]
       ]
     },
-    "Calculate Engagement Score": {
-      "main": [
-        [
-          {
-            "node": "Sort",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Format Slack Message": {
       "main": [
         [
@@ -336,7 +325,7 @@
         ]
       ]
     },
-    "RSS Read - Current Topic": {
+    "Reddit RSS Read": {
       "main": [
         [
           {
@@ -351,18 +340,7 @@
       "main": [
         [
           {
-            "node": "Extract Post Data",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Extract Post Data": {
-      "main": [
-        [
-          {
-            "node": "Wait Before Next Topic",
+            "node": "Normalize Reddit RSS Posts",
             "type": "main",
             "index": 0
           }
@@ -384,14 +362,14 @@
       "main": [
         [
           {
-            "node": "Calculate Engagement Score",
+            "node": "Calculate Relevance Score",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "RSS Read - Current Topic",
+            "node": "Reddit RSS Read",
             "type": "main",
             "index": 0
           }
@@ -414,6 +392,28 @@
         [
           {
             "node": "Build Topic Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Reddit RSS Posts": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Next Topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Relevance Score": {
+      "main": [
+        [
+          {
+            "node": "Sort",
             "type": "main",
             "index": 0
           }
