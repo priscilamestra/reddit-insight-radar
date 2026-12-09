@@ -6,7 +6,7 @@ Reddit Insight Radar is an n8n workflow for **Reddit Topic Curation**. It collec
 
 ## Current service limitation
 
-**Reddit discontinued support for its native RSS feeds on November 13, 2026.** Reddit states that RSS feeds outside communities a person moderates have no replacement. The native search feed used by this workflow is therefore no longer a dependable data source. A direct check on December 9, 2026 returned HTTP 404 for the `UGC Tech` search feed; another request was rate-limited. See Reddit's [November 2026 moderator update](https://www.reddit.com/r/modnews/comments/1xuj8jp/mod_monthly_your_november_2026_newsletter_is_here/).
+**Reddit discontinued support for its native RSS feeds on November 13, 2026.** Reddit states that RSS feeds outside communities a person moderates have no replacement. The native search feed used by this workflow is therefore no longer a dependable data source. Direct checks on December 9, 2026 returned HTTP 404 and HTTP 429 for native search feeds. See Reddit's [November 2026 moderator update](https://www.reddit.com/r/modnews/comments/1xuj8jp/mod_monthly_your_november_2026_newsletter_is_here/).
 
 This repository keeps the existing RSS-based implementation and its configuration surface. **Importing it does not restore Reddit access.** Do not activate it unless the configured RSS source is available and a live test succeeds. No third-party feed service, scraping, paid API, or replacement source is included.
 
