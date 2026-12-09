@@ -1,516 +1,134 @@
 # Reddit Insight Radar
 
-![AI Automation](https://img.shields.io/badge/AI%20Automation-Research%20Intelligence-6C63FF?style=flat-square) ![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![OpenAI](https://img.shields.io/badge/OpenAI-API-412991?style=flat-square&logo=openai&logoColor=white) ![Reddit](https://img.shields.io/badge/Reddit-RSS-FF4500?style=flat-square&logo=reddit&logoColor=white) ![Slack](https://img.shields.io/badge/Slack-API-4A154B?style=flat-square&logo=slack&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=000000) ![API Integration](https://img.shields.io/badge/API-Integration-0A66C2?style=flat-square)
+![n8n](https://img.shields.io/badge/n8n-workflow-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Reddit](https://img.shields.io/badge/Reddit-RSS-FF4500?style=flat-square&logo=reddit&logoColor=white) ![Slack](https://img.shields.io/badge/Slack-delivery-4A154B?style=flat-square&logo=slack&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-processing-F7DF1E?style=flat-square&logo=javascript&logoColor=000000)
 
-Weekly research intelligence automation that discovers, ranks, contextualizes, and delivers **high-signal Reddit discussions** across selected technical topics directly to Slack.
+Reddit Insight Radar is an n8n workflow for **Reddit Topic Curation**. It collects search results, ranks posts for each configured topic, removes cross-topic duplicates, adds concise AI-assisted context, and delivers a digest to Slack.
 
-Reddit Insight Radar is designed to reduce the manual work involved in continuously monitoring online communities.
+## Current service limitation
 
-Instead of repeatedly searching Reddit, reviewing dozens of posts, removing irrelevant results, comparing discussions, and organizing findings, the workflow automatically builds a curated weekly digest of conversations worth investigating further.
+**Reddit discontinued support for its native RSS feeds on November 13, 2026.** Reddit states that RSS feeds outside communities a person moderates have no replacement. The native search feed used by this workflow is therefore no longer a dependable data source. A direct check on December 9, 2026 returned HTTP 404 for the `UGC Tech` search feed; another request was rate-limited. See Reddit's [November 2026 moderator update](https://www.reddit.com/r/modnews/comments/1xuj8jp/mod_monthly_your_november_2026_newsletter_is_here/).
 
-Each weekly execution selects **4 posts per topic**, producing a final digest of up to **12 curated discussions**.
+This repository keeps the existing RSS-based implementation and its configuration surface. **Importing it does not restore Reddit access.** Do not activate it unless the configured RSS source is available and a live test succeeds. No third-party feed service, scraping, paid API, or replacement source is included.
 
-This configuration is intentionally adjustable and can be expanded to support larger teams, broader research scopes, or additional monitored topics.
+## How the workflow is designed
 
-## Problem
+The workflow preserves the project's original processing sequence:
 
-Reddit can be a valuable source of technical discussions, community pain points, emerging ideas, and market signals.
+1. A native n8n Schedule Trigger starts the weekly run.
+2. `Configuration` validates the required values and creates one search request for each topic.
+3. Reddit search RSS URLs are built with encoded query parameters.
+4. Requests are processed sequentially with a delay.
+5. Non-post feed entries are filtered and the post fields are normalized.
+6. Topic relevance is scored alongside Reddit's result order.
+7. Duplicate Reddit URLs are removed across topics and the top configured number is selected per topic.
+8. OpenAI produces a short, data-grounded insight for each selected post.
+9. Slack receives a digest with topic sections, post links, publication dates, and insights.
 
-However, using it consistently for research creates a repetitive operational workflow.
+The AI step runs after filtering and ranking. It does not select posts or invent engagement metrics.
 
-A professional monitoring several topics manually needs to:
+## Problem and architecture
 
-- search each topic individually;
-- review dozens of candidate posts;
-- distinguish relevant discussions from loosely related results;
-- compare posts across different searches;
-- identify duplicated discussions;
-- read enough context to understand what each post is about;
-- decide which conversations deserve deeper investigation;
-- organize and share useful findings;
-- repeat the process every week.
+Monitoring several Reddit topics manually means repeating searches, screening irrelevant results, comparing overlapping discussions, and preparing a digest. Reddit Insight Radar was built to automate that research pipeline and keep the original discussion as the source of truth.
 
-Reddit's own weekly search position is also not enough to determine whether a discussion is highly relevant to a specific research topic.
+```text
+n8n Schedule Trigger
+        |
+        v
+Configuration -> Build Topic Queue -> Loop through RSS searches
+                                         |
+                                         v
+                            Filter and normalize Reddit posts
+                                         |
+                                         v
+                         Relevance score -> Rank -> Deduplicate
+                                         |
+                                         v
+                         Select top posts for each topic
+                                         |
+                                         v
+                       OpenAI context -> Format -> Slack digest
+```
 
-The result is a time-consuming research process with a high signal-to-noise ratio.
+Each topic is queried independently. Topic words in the title receive more weight than matches found only in the available post text; Reddit's result rank is a secondary signal. The workflow deduplicates normalized Reddit URLs across topics and processes requests sequentially with a 60-second delay.
 
-## Solution
-
-I built Reddit Insight Radar as a reusable research automation pipeline that transforms Reddit's weekly discussion feed into a compact Slack digest.
-
-The workflow:
-
-1. runs automatically on a weekly schedule;
-2. generates a dynamic queue of configured research topics;
-3. retrieves weekly Reddit discussions through RSS;
-4. processes topic requests sequentially with controlled delays;
-5. removes RSS entries that are not actual Reddit discussion posts;
-6. normalizes candidate post data into a consistent internal schema;
-7. scores each candidate according to topical relevance;
-8. combines relevance with its position in Reddit's weekly results;
-9. prevents the same discussion from being selected across multiple topics whenever sufficient unique candidates exist;
-10. selects the top 4 posts for each topic;
-11. generates a concise AI-assisted insight for every selected discussion;
-12. formats and sends the final research digest to Slack.
-
-The AI layer is intentionally applied **after rule-based filtering, relevance scoring, ranking, and duplicate control**.
-
-The workflow uses explicit scoring and selection rules to identify which discussions should move forward. The AI is then used as an interpretation layer, adding concise context to help the user understand the relevance and potential value of each selected post.
+The original public demonstration used automation and engineering topics. That remains an example of how the template was configured, not a default or required search scope. The public template itself has no configured topics or Slack destination.
 
 ![Reddit Insight Radar Slack output](image/slack-output.png)
 
-<p align="center">
-  <em><strong>Figure 1.</strong> Weekly Slack digest containing curated Reddit discussions, research signals, AI-assisted context, and direct links to the original posts.</em>
-</p>
+<p align="center"><em><strong>Figure 1.</strong> Example output from the original automation and engineering research configuration.</em></p>
 
-## Architecture
+## Requirements
 
-```text
-                        Reddit Insight Radar
-                                |
-                                v
-                         Schedule Trigger
-                                |
-                                v
-                     Workflow Configuration
-                                |
-                                v
-                       Build Topic Queue
-                                |
-                                v
-                       Loop Over Topics
-                        batch size: 1
-                                |
-                                v
-                         Reddit RSS Read
-                                |
-                                v
-                        Filter Valid Posts
-                                |
-                                v
-                       Normalize Post Data
-                                |
-                                v
-                         Controlled Wait
-                                |
-                    +-----------+-----------+
-                    |                       |
-                    | next topic            |
-                    +-----------------------+
-                                |
-                           loop complete
-                                |
-                                v
-                      Relevance Scoring
-                                |
-                                v
-                         Final Ranking
-                                |
-                                v
-                        URL Deduplication
-                                |
-                                v
-                     Top 4 Posts per Topic
-                                |
-                                v
-                          OpenAI API
-                                |
-                                v
-                    Concise Research Insight
-                                |
-                                v
-                      Slack Message Formatter
-                                |
-                                v
-                           Slack API
-                                |
-                                v
-                     Weekly Research Digest
-```
+- An n8n instance with the node versions supported by the imported workflow.
+- A working Reddit RSS source. Reddit's native RSS support has ended; see the limitation above.
+- An OpenAI API credential connected to `Message a model`.
+- A Slack API credential connected to `Send a message`, with permission to post in the chosen channel.
 
-## How It Works
+The exported JSON contains no credential values, credential IDs, Slack channel IDs, instance identifiers, or pinned execution data. Credentials must be assigned in your own n8n instance.
 
-### 1. Centralized workflow configuration
+## Import and configure
 
-Operational parameters are stored in a dedicated configuration node instead of being duplicated throughout the workflow.
+1. Download [the workflow JSON](workflow/reddit-insight-radar.json) from this repository.
+2. In n8n, import the JSON as a new workflow. The import is a separate instance; it does not update another workflow.
+3. Open the `Configuration` node.
+4. Set the values below, then connect your own credentials in the OpenAI and Slack nodes.
+5. Select or enter your Slack channel ID in `slack_channel_id`. The Slack integration must be a member of a private channel.
+6. Save the workflow. Keep it inactive unless the Reddit feed is reachable and a manual test succeeds.
 
-The current configuration includes:
+### Configuration fields
 
-```text
-timeframe: week
-limit: 30
-top_per_topic: 4
-total_results: 12
-slack_channel: #reddit-insights
-```
+| Field | Purpose | Example |
+|---|---|---|
+| `topics` | One search topic or phrase per line; comma-separated values are also accepted | `n8n`, `Automation`, `AI Engineering` (one per line) |
+| `timeframe` | Reddit search period | `week` |
+| `limit` | Maximum feed entries requested per topic (1–100) | `30` |
+| `top_per_topic` | Maximum selected posts per topic | `4` |
+| `slack_channel_id` | Destination channel ID in your Slack workspace | Set in your own instance |
 
-Each topic retrieves up to **30 weekly candidates** before filtering and ranking.
+Leave `topics` and `slack_channel_id` blank in the public template. The workflow stops with a configuration error until both are set. Topics are searched independently; a result need only match one query. Search terms are URL-encoded before they are added to the RSS URL. Reddit controls how its search endpoint interprets a phrase, so validate the feed for your terms before relying on the results.
 
-Centralized configuration keeps operational parameters and topic expansion separate from the processing logic.
+Change the run frequency in the native `Schedule Trigger` node. Its template setting is weekly on Monday at 09:00; n8n uses the timezone configured for your instance or workflow.
 
-### 2. Dynamic topic queue
+To test a reachable feed, first use a destination channel intended for testing, run the workflow manually, and inspect the execution. Manual execution can send messages to Slack. Publish or activate the workflow only after checking the results and destination.
 
-The workflow creates one processing item for every monitored topic.
+## Processing details
 
-Each topic contains:
+- Candidate relevance is based on configured topic words in the post title and available text, weighted above RSS result position.
+- Reddit links are normalized before cross-topic duplicate removal.
+- Up to `top_per_topic` unique posts are selected for each topic.
+- AI insights use only the available title, text, date, topic, and feed rank.
+- No subreddit-specific monitoring, semantic classifier, inclusion/exclusion list, or execution-history deduplication is implemented in this workflow.
+- A topic with no results produces no post section. Feed failures stop the execution and appear as an n8n error.
 
-```text
-topic
-search query
-RSS URL
-shared configuration
-```
-
-The current queue contains:
-
-```text
-n8n
-Automation
-AI Engineering
-```
-
-Adding or modifying research topics does not require creating separate duplicated workflow branches.
-
-### 3. Sequential Reddit collection
-
-The workflow retrieves Reddit's weekly search feed through RSS using:
-
-```text
-sort=top
-t=week
-limit=30
-```
-
-Topics are processed one at a time with a controlled delay between requests.
-
-```text
-Topic
-  |
-  v
-RSS Request
-  |
-  v
-Processing
-  |
-  v
-Controlled Wait
-  |
-  v
-Next Topic
-```
-
-This keeps Reddit collection predictable while reducing unnecessary request pressure.
-
-### 4. Post filtering and normalization
-
-RSS feeds can contain entries that are not individual Reddit discussions.
-
-The workflow validates URLs and only allows entries matching the expected Reddit `/comments/` structure to continue.
-
-Valid posts are transformed into a predictable internal object containing fields such as:
-
-```text
-topic
-title
-reddit_link
-original_url
-published_at
-author
-text
-rss_rank
-relevance_score
-final_score
-topic_rank
-```
-
-A consistent internal schema simplifies ranking, deduplication, AI processing, and Slack formatting downstream.
-
-### 5. Topic relevance scoring
-
-Reddit's weekly position is treated as a useful signal, but **not as sufficient evidence of topical relevance**.
-
-Every candidate receives an additional relevance score based on topic-specific terminology found in its title and available text.
-
-For example, AI Engineering may consider terms such as:
-
-```text
-AI engineer
-AI engineering
-RAG
-LangGraph
-LangChain
-embeddings
-LLM
-vector database
-OpenAI
-AI agents
-```
-
-Terms appearing in the title receive stronger weighting than those appearing only in the available post text.
-
-This allows the workflow to prioritize discussions that are more closely aligned with the intended research topic.
-
-### 6. Ranking and duplicate control
-
-Final ranking combines:
-
-```text
-Topic Relevance
-       +
-Reddit Weekly Position
-```
-
-with topical relevance receiving the stronger weight.
-
-After ranking, Reddit URLs are normalized before selection.
-
-The workflow removes differences caused by:
-
-- query strings;
-- trailing slashes;
-- equivalent URL variations.
-
-Previously selected URLs are tracked so that the same discussion is not assigned to multiple categories whenever enough unique candidates are available.
-
-The target output is:
-
-```text
-4 n8n posts
-4 Automation posts
-4 AI Engineering posts
-
-= 12 curated discussions
-```
-
-### 7. AI-assisted insight generation
-
-Each selected post is sent individually to the OpenAI API.
-
-The model receives available context including:
-
-- topic;
-- post title;
-- available Reddit text;
-- weekly Reddit signal;
-- publication date.
-
-It returns one concise paragraph explaining:
-
-1. what the discussion is about;
-2. why it may matter;
-3. what pain point, opportunity, content idea, or market signal can be extracted.
-
-The output is intentionally concise because its purpose is **research triage**.
-
-The insight gives the user enough context to decide whether the original Reddit discussion deserves deeper investigation.
-
-### 8. Controlled AI output
-
-The AI layer follows explicit output constraints to keep each insight concise, consistent, and grounded in the available Reddit data.
-
-The model is instructed to:
-
-- return one concise paragraph;
-- avoid headings, bullet points, and artificial report sections;
-- avoid unsupported or unavailable Reddit metrics;
-- use only information supplied by the workflow.
-
-This keeps the final digest predictable and easy to scan.
-
-### 9. Slack delivery
-
-The final digest begins with an introductory message followed by topic sections:
-
-```text
-🔥 Reddit Weekly Insight Radar
-
-🧩 n8n
-
-⚙️ Automation
-
-🤖 AI Engineering
-```
-
-Each selected discussion is delivered as an individual Slack message containing:
-
-```text
-Title
-
-Signal: ...
-Published: ...
-Insight: ...
-Link: ...
-```
-
-Individual delivery keeps each discussion visually isolated and allows the Reddit preview to remain associated with the correct post and insight.
-
-Link unfurling remains enabled so the original discussion can be accessed directly from Slack.
-
-## Reliability and Engineering Decisions
-
-### Relevance-based ranking
-
-Candidate selection does not rely exclusively on Reddit's weekly search position.
-
-The workflow combines Reddit's ranking signal with topic-specific relevance scoring, giving stronger weight to topical alignment.
-
-### Rate-limit-aware collection
-
-Reddit RSS requests are processed sequentially with controlled delays between topics.
-
-This keeps collection stable while avoiding unnecessary request concurrency.
-
-### Rule-based selection before AI
-
-Post selection is handled through explicit workflow logic rather than delegated to the LLM.
-
-The workflow is responsible for:
-
-- validating Reddit discussion URLs;
-- normalizing post data;
-- calculating topical relevance;
-- ranking candidates;
-- controlling duplicates.
-
-The AI layer is introduced only after the final posts have been selected.
-
-### Cross-topic duplicate protection
-
-Related research queries may return the same discussion.
-
-URL normalization and selected-link tracking reduce repeated recommendations across categories.
-
-### Data integrity
-
-The workflow uses only information available through Reddit RSS and does not infer unavailable engagement metrics.
-
-Ranking is based on collected signals combined with topic-specific relevance scoring.
-
-### Controlled AI interpretation
-
-AI-generated insights are constrained to the information available for each selected discussion.
-
-The model is used as an interpretation layer, adding concise context to help the user understand the relevance and potential value of each post.
-
-### Centralized configuration
-
-Topics, selection limits, scheduling parameters, and delivery settings are managed through centralized workflow configuration.
-
-This allows the research scope to be adjusted without duplicating processing branches.
-
-### Credential isolation
-
-OpenAI and Slack credentials are managed through n8n's credential system.
-
-The exported workflow does not contain:
-
-- API keys;
-- Slack tokens;
-- passwords;
-- manually embedded secrets.
-
-## Output
-
-The final product is a recurring research digest designed to help users stay close to the conversations developing in their field without continuously monitoring Reddit manually.
-
-The workflow turns:
-
-```text
-Manual Reddit Search
-        |
-        v
-Review Dozens of Posts
-        |
-        v
-Filter Noise
-        |
-        v
-Compare Discussions
-        |
-        v
-Remove Duplicates
-        |
-        v
-Read for Context
-        |
-        v
-Organize Findings
-```
-
-into:
-
-```text
-Weekly Automated Research
-        |
-        v
-Curated Discussions
-        |
-        v
-AI-Assisted Context
-        |
-        v
-Slack Delivery
-```
-
-The original Reddit discussion remains the source of truth.
-
-The generated insight acts as a decision layer that helps the user determine **what deserves deeper attention**.
-
-## Tech Stack
+## Technology
 
 | Layer | Technology |
 |---|---|
-| Workflow orchestration | n8n |
-| Scheduling | n8n Schedule Trigger |
-| Research source | Reddit RSS |
-| Filtering & normalization | JavaScript |
-| Relevance scoring | JavaScript |
-| Ranking & deduplication | JavaScript |
-| AI processing | OpenAI API |
-| Delivery | Slack API |
-| Slack authentication | OAuth |
-| Credential management | n8n Credentials |
+| Workflow and schedule | n8n |
+| Search source in the existing design | Reddit RSS |
+| Filtering, scoring, ranking, and deduplication | JavaScript Code nodes |
+| Post context | OpenAI API through n8n credentials |
+| Delivery | Slack through n8n credentials |
 
-## Repository Structure
+## Repository contents
 
 ```text
 reddit-insight-radar/
-│
-├── workflows/
+├── workflow/
 │   └── reddit-insight-radar.json
-│
 ├── image/
 │   └── slack-output.png
-│
 ├── .gitignore
 ├── LICENSE
-├── README.md
+└── README.md
 ```
 
-## What This Project Demonstrates
+## Security
 
-Reddit Insight Radar demonstrates:
+Use n8n's credential manager for OpenAI and Slack. Do not commit personal topics, channel IDs, credential IDs, access tokens, private server URLs, or production exports. The public JSON is a generic template; configuration changes made in an imported n8n workflow do not sync back to this repository.
 
-- AI automation architecture;
-- n8n workflow orchestration;
-- scheduled research automation;
-- dynamic queue processing;
-- rate-limit-aware request handling;
-- RSS integration;
-- JavaScript data transformation;
-- relevance scoring and multi-factor ranking;
-- URL normalization and deduplication;
-- controlled LLM integration;
-- prompt engineering;
-- Slack API integration;
-- OAuth-based authentication;
-- centralized workflow configuration;
-- reusable workflow design.
-
-The project demonstrates an important principle in AI automation engineering: **the LLM does not need to control the entire workflow to provide value**.
-
-Rule-based logic handles collection, validation, ranking, and duplicate control, while the AI layer is applied where interpretation adds value — providing concise context that helps users decide which discussions deserve deeper attention.
+The earlier Git history contains operational identifiers from the original export (including workflow credential references and Slack/channel metadata). They are identifiers rather than credential secrets; the current JSON removes them. History was preserved, with no rewrite or force push.
 
 ## License
 
-This project is licensed under the **MIT License**.
+This project is licensed under the [MIT License](LICENSE).
